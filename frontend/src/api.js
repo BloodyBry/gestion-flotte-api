@@ -70,3 +70,144 @@ export async function creerUtilisateur(accessToken, donnees) {
         throw erreur;
     }
 }
+
+export async function modifierStatutUtilisateur(accessToken, id, actif) {
+    const reponse = await fetch(`${API_URL}/utilisateurs/${id}/statut`, {
+        method: "PATCH",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({ actif })
+    });
+
+    const resultat = await reponse.json().catch(() => null);
+
+    if (!reponse.ok) {
+        const erreur = new Error(
+            resultat?.message || "Impossible de modifier l’état du compte."
+        );
+
+        erreur.status = reponse.status;
+        throw erreur;
+    }
+
+    return resultat;
+}
+
+export async function modifierUtilisateur(accessToken, id, donnees) {
+    const reponse = await fetch(`${API_URL}/utilisateurs/${id}`, {
+        method: "PATCH",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify(donnees)
+    });
+
+    const resultat = await reponse.json().catch(() => null);
+
+    if (!reponse.ok) {
+        const erreur = new Error(
+            resultat?.message || "Impossible de modifier le compte."
+        );
+
+        erreur.status = reponse.status;
+        throw erreur;
+    }
+
+    return resultat;
+}
+
+export async function listerCamions(accessToken) {
+    const reponse = await fetch(`${API_URL}/camions`, {
+        headers: {
+            Authorization: `Bearer ${accessToken}`
+        }
+    });
+
+    const resultat = await reponse.json().catch(() => null);
+
+    if (!reponse.ok) {
+        const erreur = new Error(
+            resultat?.message || "Impossible de charger les camions."
+        );
+
+        erreur.status = reponse.status;
+        throw erreur;
+    }
+
+    return resultat;
+}
+
+export async function creerCamion(accessToken, donnees) {
+    const reponse = await fetch(`${API_URL}/camions`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify(donnees)
+    });
+
+    const resultat = await reponse.json().catch(() => null);
+
+    if (!reponse.ok) {
+        const erreur = new Error(
+            resultat?.message || "Impossible de créer le camion."
+        );
+
+        erreur.status = reponse.status;
+        throw erreur;
+    }
+
+    return resultat;
+}
+
+export async function modifierCamion(accessToken, id, donnees) {
+    const reponse = await fetch(`${API_URL}/camions/${id}`, {
+        method: "PATCH",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify(donnees)
+    });
+
+    const resultat = await reponse.json().catch(() => null);
+
+    if (!reponse.ok) {
+        const erreur = new Error(
+            resultat?.message || "Impossible de modifier le camion."
+        );
+
+        erreur.status = reponse.status;
+        throw erreur;
+    }
+
+    return resultat;
+}
+
+export async function modifierArchivageCamion(accessToken, id, archive) {
+    const reponse = await fetch(`${API_URL}/camions/${id}/archivage`, {
+        method: "PATCH",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({ archive })
+    });
+
+    const resultat = await reponse.json().catch(() => null);
+
+    if (!reponse.ok) {
+        const erreur = new Error(
+            resultat?.message || "Impossible de modifier l’archivage."
+        );
+
+        erreur.status = reponse.status;
+        throw erreur;
+    }
+
+    return resultat;
+}
