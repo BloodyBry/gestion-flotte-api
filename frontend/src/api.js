@@ -211,3 +211,54 @@ export async function modifierArchivageCamion(accessToken, id, archive) {
 
     return resultat;
 }
+
+async function lireReponseRemorque(reponse) {
+    const resultat = await reponse.json().catch(() => null);
+
+    if (!reponse.ok) {
+        const erreur = new Error(
+            resultat?.message || "Impossible de traiter la remorque."
+        );
+
+        erreur.status = reponse.status;
+        throw erreur;
+    }
+
+    return resultat;
+}
+
+export async function listerRemorques(accessToken) {
+    const reponse = await fetch(`${API_URL}/remorques`, {
+        headers: {
+            Authorization: `Bearer ${accessToken}`
+        }
+    });
+
+    return lireReponseRemorque(reponse);
+}
+
+export async function obtenirRemorque(accessToken, id) {
+    const reponse = await fetch(
+        `${API_URL}/remorques/${encodeURIComponent(id)}`,
+        {
+            headers: {
+                Authorization: `Bearer ${accessToken}`
+            }
+        }
+    );
+
+    return lireReponseRemorque(reponse);
+}
+
+export async function creerRemorque(accessToken, donnees) {
+    const reponse = await fetch(`${API_URL}/remorques`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify(donnees)
+    });
+
+    return lireReponseRemorque(reponse);
+}

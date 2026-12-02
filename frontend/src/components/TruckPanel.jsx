@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
     listerCamions,
@@ -21,25 +21,46 @@ export default function TruckPanel({ accessToken, onSessionExpire }) {
 
     const [envoiArchivage, setEnvoiArchivage] = useState(false);
     const [erreurArchivage, setErreurArchivage] = useState("");
+    const [actualisation, setActualisation] = useState(0);
 
-    // Charger la liste depuis l’API.
-    async function chargerCamions() {
-        setChargement(true);
-        setErreur("");
-        setErreurArchivage("");
+    useEffect(() => {
+        let actif = true;
 
-        try {
-            const liste = await listerCamions(accessToken);
-            setCamions(liste);
-        } catch (error) {
-            if (error.status === 401) {
-                onSessionExpire();
-            } else {
-                setErreur(error.message);
+        async function lireCamions() {
+            setChargement(true);
+            setErreur("");
+            setErreurArchivage("");
+
+            try {
+                const liste = await listerCamions(accessToken);
+
+                if (actif) {
+                    setCamions(liste);
+                }
+            } catch (error) {
+                if (!actif) return;
+
+                if (error.status === 401) {
+                    onSessionExpire();
+                } else {
+                    setErreur(error.message);
+                }
+            } finally {
+                if (actif) {
+                    setChargement(false);
+                }
             }
-        } finally {
-            setChargement(false);
         }
+
+        lireCamions();
+
+        return () => {
+            actif = false;
+        };
+    }, [accessToken, onSessionExpire, actualisation]);
+
+    function chargerCamions() {
+        setActualisation((valeur) => valeur + 1);
     }
 
     // Créer un camion et l’ajouter à la liste.
@@ -162,7 +183,7 @@ export default function TruckPanel({ accessToken, onSessionExpire }) {
                 onClick={chargerCamions}
                 disabled={chargement}
             >
-                Camions
+                Actualiser les camions
             </button>
 
             {chargement && (
