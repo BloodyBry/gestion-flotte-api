@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import {
     Link,
@@ -9,6 +10,7 @@ import {
 } from "react-router-dom";
 
 import { seConnecter, seDeconnecter } from "./api";
+import { effacerCachePrive } from "./app/privateQueries.js";
 
 import AdminLayout from "./components/AdminLayout";
 import DriverLayout from "./components/DriverLayout";
@@ -24,6 +26,14 @@ import {
     CreerRemorquePage,
     DetailRemorquePage
 } from "./pages/RemorquePages";
+
+import {
+    TrajetsPage,
+    DetailTrajetPage
+} from "./pages/TrajetPages";
+import CreerTrajetPage from "./pages/CreerTrajetPage";
+
+let numeroSession = 0;
 
 function accueilDuRole(role) {
     if (role === "admin") return "/admin";
@@ -70,6 +80,21 @@ export default function App() {
     const [session, setSession] = useState(null);
     const [erreur, setErreur] = useState("");
     const [envoi, setEnvoi] = useState(false);
+    const queryClient = useQueryClient();
+    const derniereSession = useRef(null);
+    const scope = session?.scope;
+
+    const estSessionActive = useCallback((scopeRecherche) =>
+        Boolean(derniereSession.current?.active && derniereSession.current.scope === scopeRecherche), []);
+
+    const fermerSession = useCallback((ancienScope) => {
+        if (!estSessionActive(ancienScope)) return false;
+
+        derniereSession.current.active = false;
+        setSession(null);
+        effacerCachePrive(queryClient, ancienScope);
+        return true;
+    }, [estSessionActive, queryClient]);
 
     async function gererConnexion(email, motDePasse) {
         setErreur("");
@@ -77,7 +102,9 @@ export default function App() {
 
         try {
             const resultat = await seConnecter(email, motDePasse);
-            setSession(resultat);
+            const nouveauScope = `${resultat.utilisateur.id}:${++numeroSession}`;
+            derniereSession.current = { scope: nouveauScope, active: true };
+            setSession({ ...resultat, scope: nouveauScope });
         } catch (error) {
             setErreur(error.message);
         } finally {
@@ -86,24 +113,23 @@ export default function App() {
     }
 
     async function gererDeconnexion() {
-        const refreshToken = session.refreshToken;
-
-        setSession(null);
+        if (!fermerSession(scope)) return;
         setErreur("");
 
         try {
-            await seDeconnecter(refreshToken);
+            await seDeconnecter(session.refreshToken);
         } catch {
-            setErreur(
-                "Déconnecté de l’interface, mais le serveur n’a pas confirmé la déconnexion."
-            );
+            if (derniereSession.current?.scope === scope) {
+                setErreur("Déconnecté de l’interface, mais le serveur n’a pas confirmé la déconnexion.");
+            }
         }
     }
 
-    function gererSessionExpiree() {
-        setSession(null);
-        setErreur("Ta session a expiré. Reconnecte-toi.");
-    }
+    const gererSessionExpiree = useCallback(() => {
+        if (fermerSession(scope)) {
+            setErreur("Ta session a expiré. Reconnecte-toi.");
+        }
+    }, [fermerSession, scope]);
 
     return (
         <Routes>
@@ -176,6 +202,41 @@ export default function App() {
                         />
 
                         <Route
+                            path="trajets"
+                            element={
+                                <TrajetsPage
+                                    session={session}
+                                    onSessionExpire={gererSessionExpiree}
+                                    basePath="/admin/trajets"
+                                    peutCreer
+                                />
+                            }
+                        />
+
+                        <Route
+                            path="trajets/nouveau"
+                            element={
+                                <CreerTrajetPage
+                                    session={session}
+                                    onSessionExpire={gererSessionExpiree}
+                                    estSessionActive={estSessionActive}
+                                />
+                            }
+                        />
+
+                        <Route
+                            path="trajets/:id"
+                            element={
+                                <DetailTrajetPage
+                                    session={session}
+                                    onSessionExpire={gererSessionExpiree}
+                                    estSessionActive={estSessionActive}
+                                    basePath="/admin/trajets"
+                                />
+                            }
+                        />
+
+                        <Route
                             path="remorques"
                             element={
                                 <RemorquesPage
@@ -219,10 +280,7 @@ export default function App() {
 
                 <Route
                     element={
-                        <RequireRole
-                            session={session}
-                            role="chauffeur"
-                        />
+                        <RequireRole session={session} role="chauffeur" />
                     }
                 >
                     <Route
@@ -233,7 +291,36 @@ export default function App() {
                                 onLogout={gererDeconnexion}
                             />
                         }
-                    />
+                    >
+                        <Route
+                            index
+                            element={<p>Tu es dans ton espace chauffeur.</p>}
+                        />
+
+                        <Route
+                            path="trajets"
+                            element={
+                                <TrajetsPage
+                                    session={session}
+                                    onSessionExpire={gererSessionExpiree}
+                                    basePath="/chauffeur/trajets"
+                                />
+                            }
+                        />
+
+                        <Route
+                            path="trajets/:id"
+                            element={
+                                <DetailTrajetPage
+                                    session={session}
+                                    onSessionExpire={gererSessionExpiree}
+                                    estSessionActive={estSessionActive}
+                                    basePath="/chauffeur/trajets"
+                                    peutChangerStatut
+                                />
+                            }
+                        />
+                    </Route>
                 </Route>
 
                 <Route

@@ -262,3 +262,75 @@ export async function creerRemorque(accessToken, donnees) {
 
     return lireReponseRemorque(reponse);
 }
+
+function lireRetryAfter(entete) {
+    if (!entete) return undefined;
+
+    const reprise = /^\d+$/.test(entete)
+        ? Date.now() + Number(entete) * 1000
+        : Date.parse(entete);
+    return Number.isFinite(new Date(reprise).getTime()) ? reprise : undefined;
+}
+
+async function requeteTrajet(accessToken, chemin = "", options = {}) {
+    let reponse;
+    try {
+        reponse = await fetch(`${API_URL}/trajets${chemin}`, {
+            ...options,
+            headers: {
+                Authorization: `Bearer ${accessToken}`,
+                ...(options.body && { "Content-Type": "application/json" })
+            }
+        });
+    } catch (error) {
+        if (error.name === "AbortError") throw error;
+        throw new Error("Impossible de joindre le serveur. Réessayez.");
+    }
+
+    const resultat = await reponse.json().catch((error) => {
+        if (error.name === "AbortError") throw error;
+        return null;
+    });
+
+    if (!reponse.ok) {
+        const erreur = new Error(
+            resultat?.message || "Impossible de traiter la demande de trajet."
+        );
+
+        erreur.status = reponse.status;
+        erreur.repriseApres = lireRetryAfter(reponse.headers.get("Retry-After"));
+        erreur.champs = resultat?.errors ?? resultat?.erreurs;
+        erreur.requestId = reponse.headers.get("X-Request-Id");
+        throw erreur;
+    }
+
+    if (resultat === null) throw new Error("Réponse inattendue du serveur.");
+    return resultat;
+}
+
+export function listerTrajets(accessToken, signal) {
+    return requeteTrajet(accessToken, "", { signal });
+}
+
+export function obtenirTrajet(accessToken, id, signal) {
+    return requeteTrajet(accessToken, `/${encodeURIComponent(id)}`, { signal });
+}
+
+export function listerDisponibilites(accessToken, periode, signal) {
+    const query = new URLSearchParams(periode);
+    return requeteTrajet(accessToken, `/disponibilites?${query}`, { signal });
+}
+
+export function creerTrajet(accessToken, donnees) {
+    return requeteTrajet(accessToken, "", {
+        method: "POST",
+        body: JSON.stringify(donnees)
+    });
+}
+
+export function modifierStatutTrajet(accessToken, id, statut) {
+    return requeteTrajet(accessToken, `/${encodeURIComponent(id)}/statut`, {
+        method: "PATCH",
+        body: JSON.stringify({ statut })
+    });
+}

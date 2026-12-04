@@ -14,7 +14,10 @@ const cors = require("cors");
 
 const app = express();
 
-app.use(cors({ origin: "http://localhost:5173" }));
+app.use(cors({
+    origin: "http://localhost:5173",
+    exposedHeaders: ["Retry-After", "X-Request-Id"]
+}));
 
 app.use(limiterRequetes);
 app.use(ralentirRequetes);
