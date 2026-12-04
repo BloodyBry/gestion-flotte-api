@@ -36,6 +36,10 @@ const utilisateurSchema = new mongoose.Schema(
         actif: {
             type: Boolean,
             default: true
+        },
+        versionAssignation: {
+            type: Number,
+            select: false
         }
     },
     {

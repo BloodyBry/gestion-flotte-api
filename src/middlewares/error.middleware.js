@@ -2,7 +2,7 @@ function gererErreur(error, req, res, next) {
     let status = error.status || 500;
     let message = "Erreur interne du serveur";
 
-    if (status < 500) {
+    if (status < 500 || error.expose === true) {
         message = error.message;
     }
 

@@ -6,19 +6,29 @@ const authRoutes = require("./routes/auth.routes");
 const gererErreur = require("./middlewares/error.middleware");
 const utilisateurRoutes = require("./routes/utilisateur.routes");
 const chauffeurRoutes = require("./routes/chauffeur.routes");
+const limiterRequetes = require("./middlewares/rate-limit.middleware");
+const ralentirRequetes = require("./middlewares/slow-down.middleware");
+const apiRoutes = require("./routes/api.routes");
+const annoncerFinVersion = require("./middlewares/sunset.middleware");
+const cors = require("cors");
 
 const app = express();
 
+app.use(cors({
+    origin: "http://localhost:5173",
+    exposedHeaders: ["Retry-After", "X-Request-Id"]
+}));
+
+app.use(limiterRequetes);
+app.use(ralentirRequetes);
 app.use(express.json());
-
 app.use("/", homeRoutes);
-app.use("/api/camions", camionRoutes);
-app.use("/api/remorques", remorqueRoutes);
-app.use("/api/auth", authRoutes);
 
-app.use("/api/utilisateurs", utilisateurRoutes);
+app.use("/api/v1", annoncerFinVersion, apiRoutes);
 
-app.use("/api/chauffeurs", chauffeurRoutes);
+app.use("/api/v2", apiRoutes);
+
+app.use("/api", annoncerFinVersion, apiRoutes);
 
 app.use(gererErreur);
 
