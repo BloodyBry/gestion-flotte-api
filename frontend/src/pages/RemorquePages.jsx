@@ -7,6 +7,8 @@ import {
     obtenirRemorque
 } from "../api";
 
+import RemorqueFiche from "../components/RemorqueFiche";
+
 export function RemorquesPage({ accessToken, onSessionExpire }) {
     const [remorques, setRemorques] = useState([]);
     const [chargement, setChargement] = useState(true);
@@ -308,23 +310,12 @@ export function DetailRemorquePage({
             {erreur && <p role="alert">{erreur}</p>}
 
             {!lectureEnCours && !erreur && bonneRemorque && (
-                <div>
-                    <h3>{remorque.immatriculation}</h3>
-
-                    <p>Identifiant : {remorque._id}</p>
-                    <p>Type : {remorque.type}</p>
-
-                    <p>
-                        Kilométrage : {remorque.kilometrageTotal} km
-                    </p>
-
-                    <p>Statut : {remorque.statut}</p>
-
-                    <p>
-                        Archivage :{" "}
-                        {remorque.archive ? "Oui" : "Non"}
-                    </p>
-                </div>
+                <RemorqueFiche
+                    key={remorque._id}
+                    remorque={remorque}
+                    accessToken={accessToken}
+                    onSessionExpire={onSessionExpire}
+                />
             )}
         </section>
     );

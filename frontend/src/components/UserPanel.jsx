@@ -10,6 +10,7 @@ import {
 import UserForm from "./UserForm";
 import UserList from "./UserList";
 import UserEditForm from "./UserEditForm";
+import FicheChauffeurCompte from "./FicheChauffeurCompte";
 
 export default function UserPanel({
     accessToken,
@@ -249,6 +250,13 @@ export default function UserPanel({
                                     {erreurStatut}
                                 </p>
                             )}
+
+                            <FicheChauffeurCompte
+                                key={`fiche-${compteSelectionne._id}`}
+                                compteId={compteSelectionne._id}
+                                accessToken={accessToken}
+                                onSessionExpire={onSessionExpire}
+                            />
                         </div>
                     )}
                 </section>

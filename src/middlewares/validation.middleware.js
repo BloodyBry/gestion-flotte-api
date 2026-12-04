@@ -1,6 +1,6 @@
-function validerBody(schema) {
+function validerRequete(schema, source = "body") {
     return function (req, res, next) {
-        const { error, value } = schema.validate(req.body ?? {}, {
+        const { error, value } = schema.validate(req[source] ?? {}, {
             abortEarly: false,
             allowUnknown: false,
             messages: {
@@ -37,9 +37,13 @@ function validerBody(schema) {
             return next(erreur);
         }
 
-        req.body = value;
+        if (source === "query") {
+            res.locals.queryValidee = value;
+        } else {
+            req.body = value;
+        }
         next();
     };
 }
 
-module.exports = validerBody;
+module.exports = validerRequete;

@@ -27,6 +27,10 @@ const remorqueSchema = new mongoose.Schema(
     archive: {
         type: Boolean,
         default: false
+        },
+        versionAssignation: {
+            type: Number,
+            select: false
     }
     },
     {

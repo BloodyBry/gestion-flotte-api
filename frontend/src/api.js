@@ -119,6 +119,32 @@ export async function modifierUtilisateur(accessToken, id, donnees) {
     return resultat;
 }
 
+async function requeteFicheChauffeur(accessToken, donnees) {
+    const reponse = await fetch(`${API_URL}/chauffeurs`, {
+        method: donnees ? "POST" : "GET",
+        headers: {
+            Authorization: `Bearer ${accessToken}`,
+            ...(donnees && { "Content-Type": "application/json" })
+        },
+        body: donnees && JSON.stringify(donnees)
+    });
+    const resultat = await reponse.json().catch(() => null);
+    if (!reponse.ok) {
+        const erreur = new Error(resultat?.message || "Impossible de traiter la fiche chauffeur.");
+        erreur.status = reponse.status;
+        throw erreur;
+    }
+    return resultat;
+}
+
+export function listerFichesChauffeurs(accessToken) {
+    return requeteFicheChauffeur(accessToken);
+}
+
+export function creerFicheChauffeur(accessToken, donnees) {
+    return requeteFicheChauffeur(accessToken, donnees);
+}
+
 export async function listerCamions(accessToken) {
     const reponse = await fetch(`${API_URL}/camions`, {
         headers: {
@@ -259,6 +285,38 @@ export async function creerRemorque(accessToken, donnees) {
         },
         body: JSON.stringify(donnees)
     });
+
+    return lireReponseRemorque(reponse);
+}
+
+export async function modifierRemorque(accessToken, id, donnees) {
+    const reponse = await fetch(
+        `${API_URL}/remorques/${encodeURIComponent(id)}`,
+        {
+            method: "PATCH",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accessToken}`
+            },
+            body: JSON.stringify(donnees)
+        }
+    );
+
+    return lireReponseRemorque(reponse);
+}
+
+export async function modifierArchivageRemorque(accessToken, id, archive) {
+    const reponse = await fetch(
+        `${API_URL}/remorques/${encodeURIComponent(id)}/archivage`,
+        {
+            method: "PATCH",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accessToken}`
+            },
+            body: JSON.stringify({ archive })
+        }
+    );
 
     return lireReponseRemorque(reponse);
 }

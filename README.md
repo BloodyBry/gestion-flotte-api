@@ -1,217 +1,145 @@
-# API de gestion de flotte de transport routier
+# FleetTrackPRO — Extension React
 
-API REST destinée à une entreprise de transport routier située à Youssoufia. Elle centralise la gestion des camions, remorques, chauffeurs et trajets, ainsi que le suivi du kilométrage, du carburant, des pneus et de la maintenance.
+FleetTrackPRO réunit une API Express avec MongoDB et Redis, et une interface React avec Vite et React Router v6. L’Admin gère les comptes chauffeurs, les camions, les remorques et les affectations de trajets. Le Chauffeur consulte ses propres trajets et en fait progresser le statut.
 
-L'application facilite la planification des missions, le contrôle de la disponibilité des ressources et le suivi des coûts de la flotte.
+Le cahier des charges de cette extension est dans [docs/extension-brief-react.pdf](docs/extension-brief-react.pdf).
 
-## Fonctionnalités
+## Démarrer en local
 
-- **Authentification** : connexion, tokens JWT avec expiration, rafraîchissement et déconnexion. Les mots de passe sont hachés avec bcrypt.
-- **Chauffeurs** : gestion des comptes, suspension et réactivation, fiches professionnelles avec permis et téléphone.
-- **Véhicules** : création, consultation, modification, archivage et désarchivage des camions et remorques ; recherche par immatriculation et filtres par statut et archivage.
-- **Trajets** : création et modification des missions avec un camion, une remorque et un chauffeur ; contrôle de leur disponibilité sur la période demandée.
-- **Statuts** : progression contrôlée d'un trajet de `à faire` à `en cours`, puis à `terminé`.
-- **Kilométrage** : calcul de la distance parcourue et mise à jour du kilométrage des véhicules lors de la clôture d'un trajet.
-- **Carburant** : suivi des litres de gasoil, du coût et de la consommation moyenne en litres pour 100 km.
-- **Pneus** : suivi des pneus montés sur les camions, de leur usure et de leur remplacement.
-- **Maintenance** : suivi des vidanges et révisions, règles configurables et alertes lorsque les seuils sont atteints.
-- **Rapports** : consultation des indicateurs de trajets, de kilométrage, de consommation et des coûts par l'administrateur.
-- **Ordre de mission** : génération d'un PDF contenant le trajet, le chauffeur et les véhicules assignés.
+Depuis la racine du projet, installer les dépendances avec `npm ci`, puis celles du frontend avec `npm --prefix frontend ci`. Copier `.env.example` vers `.env` pour une première installation. Renseigner `MONGO_URI`, `REDIS_URL`, `ADMIN_PASSWORD` et les deux secrets JWT distincts. Générer chacun des secrets avec la commande suivante.
 
-## Technologies
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
 
-| Technologie | Rôle |
+| Variable | Exemple ou rôle |
 | --- | --- |
-| Node.js et Express | Exécution du backend et gestion des routes HTTP |
-| MongoDB et Mongoose | Stockage des données et définition des modèles |
-| Joi | Validation des données reçues par l'API |
-| bcrypt | Hachage des mots de passe |
-| jsonwebtoken | Création et vérification des tokens JWT |
-| dotenv | Chargement des variables d'environnement |
-| Docker et Docker Compose | Exécution de l'API et de MongoDB dans des conteneurs |
-| Swagger / OpenAPI 3.0 | Documentation des endpoints et de leurs permissions |
-| Postman | Exécution des requêtes et vérification des réponses |
+| `PORT` | `3000` |
+| `MONGO_URI` | `mongodb://127.0.0.1:27017/gestion_flotte?replicaSet=fleettrack&directConnection=true` |
+| `REDIS_URL` | `redis://127.0.0.1:6379` |
+| `JWT_SECRET`, `JWT_REFRESH_SECRET` | Deux secrets distincts d’au moins 64 caractères |
+| `JWT_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN` | `15m` et `7d` |
+| `ADMIN_NOM`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Premier compte Admin, utilisé par `npm run init:admin` |
+| `API_V1_SUNSET` | Date ISO renseignée dans `.env.example` |
 
-## Architecture
+Démarrer Redis 7 ou utiliser un service Redis compatible RESP3 déjà disponible. Pour une première installation Docker locale, on peut lancer le conteneur ci-dessous, puis le redémarrer les fois suivantes avec `docker start fleettrack-redis`.
 
-Le projet suit une architecture en couches :
-
-```text
-src/
-├── config/          # Configuration et connexion à MongoDB
-├── controllers/     # Réception des requêtes et envoi des réponses
-├── middlewares/     # Authentification, rôles, validation et erreurs
-├── models/          # Modèles Mongoose
-├── routes/          # Définition des endpoints
-├── scripts/         # Scripts d'administration
-├── services/        # Règles métier et accès aux données
-├── validations/     # Schémas de validation Joi
-├── app.js           # Configuration d'Express
-└── server.js        # Démarrage de l'API
+```powershell
+docker run --name fleettrack-redis -p 127.0.0.1:6379:6379 -d redis:7.4-alpine
 ```
 
-Les contrôleurs délèguent la logique métier aux services. La vérification de disponibilité est centralisée et réutilisée lors de la création et de la modification des trajets. Les calculs de kilométrage, de consommation et les alertes de maintenance sont traités séparément.
+### MongoDB et les affectations concurrentes
 
-## Modèle de données
+La création utilise une transaction MongoDB. Elle écrit sur les trois ressources affectées avant de vérifier les réservations, puis enregistre le trajet dans la même transaction. Si deux requêtes touchent la même ressource, MongoDB relance la transaction en conflit. Cette seconde lecture voit le trajet validé et l’API renvoie un `409` si les périodes se chevauchent. Sur MongoDB standalone, les lectures restent disponibles et la création renvoie un `503` explicite. [Documentation MongoDB sur les conflits d’écriture](https://www.mongodb.com/docs/manual/core/transactions-production-consideration/)
 
-| Modèle | Description |
-| --- | --- |
-| Utilisateur | Compte de connexion : nom, email, mot de passe haché, rôle et activation |
-| Chauffeur | Fiche professionnelle liée à un compte : numéro de permis et téléphone |
-| Camion | Immatriculation, marque, kilométrage total, statut et archivage |
-| Remorque | Immatriculation, type, kilométrage total, statut et archivage |
-| Pneu | Pneu associé à un camion : position, usure et kilométrage de pose |
-| Trajet | Mission associant un chauffeur, un camion et une remorque, avec dates et données de déplacement |
-| RegleMaintenance | Configuration des seuils de vidange, de révision et d'usure des pneus |
-| Maintenance | Intervention réalisée sur un véhicule, avec date, kilométrage et coût |
+Pour une **nouvelle base** avec Docker Desktop, utiliser un volume distinct et initialiser un replica set local. Exécuter `rs.initiate` une seule fois après le démarrage du conteneur.
 
-Un compte chauffeur possède au maximum une fiche professionnelle. Un chauffeur et un véhicule peuvent être associés à plusieurs trajets, à condition que les périodes respectent les règles de disponibilité.
-
-## Rôles et permissions
-
-| Rôle | Permissions |
-| --- | --- |
-| Admin | Gestion de la flotte, des comptes, des missions, des règles de maintenance et des rapports |
-| Chauffeur | Consultation et actions autorisées sur ses propres trajets, selon leur statut |
-
-Les contrôles sont appliqués côté serveur. Un chauffeur ne peut pas accéder aux routes réservées à l'administrateur ni consulter ou modifier les trajets d'un autre chauffeur.
-
-## Règles métier
-
-- Une ressource déjà assignée sur une période incompatible est refusée avec **409**, y compris lors de requêtes concurrentes.
-- Un véhicule archivé ou en maintenance ne peut pas recevoir une nouvelle assignation.
-- Un chauffeur dont le compte est suspendu ne peut pas recevoir une nouvelle mission.
-- Le kilométrage d'arrivée doit être **strictement supérieur** au kilométrage de départ.
-- Les transitions de statut d'un trajet sont vérifiées côté serveur.
-- Les seuils de maintenance déclenchent des alertes et bloquent les nouvelles assignations lorsque nécessaire.
-- L'archivage conserve les informations du véhicule et son historique.
-
-### Calculs
-
-```text
-Distance parcourue = kilométrage d'arrivée − kilométrage de départ
-Consommation moyenne = (litres consommés / distance parcourue) × 100
-Coût du carburant = litres consommés × prix du litre
+```powershell
+docker run --name fleettrack-mongo-rs -p 127.0.0.1:27017:27017 -v fleettrack-rs-data:/data/db -d mongo:8.0 --replSet fleettrack --bind_ip_all
+docker exec fleettrack-mongo-rs mongosh --quiet --eval "rs.initiate({_id:'fleettrack',members:[{_id:0,host:'localhost:27017'}]})"
+docker exec fleettrack-mongo-rs mongosh --quiet --eval 'db.hello().isWritablePrimary'
 ```
 
-### Configuration de la maintenance
+Attendre que la dernière commande renvoie `true`, puis utiliser l’exemple de `MONGO_URI` ci-dessus.
 
-L'administrateur définit les règles selon le type de véhicule et d'entretien : intervalle de kilométrage pour les vidanges et révisions, seuil d'usure pour les pneus. Les interventions enregistrées servent de référence au suivi des prochaines échéances.
+Pour une **base Docker standalone existante**, démarrer le nouveau conteneur avec le port hôte `27018` en remplaçant `127.0.0.1:27017:27017` par `127.0.0.1:27018:27017` dans la commande. Le port interne du membre reste `27017`. Suivre la même initialisation du replica set. Le conteneur `gestion-flotte-mongo` des anciennes instructions est pris comme exemple ci-dessous. Vérifier son nom et le nom de la base avant la copie. Mettre les écritures de l’API en pause pendant le transfert.
 
-## Installation en développement
-
-### Prérequis
-
-- Node.js et npm
-- Git
-- Docker Desktop démarré
-- Postman
-
-### 1. Récupérer le projet
-
-```bash
-git clone https://github.com/BloodyBry/gestion-flotte-api.git
-cd gestion-flotte-api
-npm install
+```powershell
+$archive = Join-Path $env:TEMP 'gestion-flotte.archive'
+docker exec gestion-flotte-mongo mongodump --db=gestion_flotte --archive=/tmp/gestion-flotte.archive
+docker cp "gestion-flotte-mongo:/tmp/gestion-flotte.archive" "$archive"
+docker cp "$archive" "fleettrack-mongo-rs:/tmp/gestion-flotte.archive"
+docker exec fleettrack-mongo-rs mongorestore --archive=/tmp/gestion-flotte.archive --nsInclude='gestion_flotte.*'
 ```
 
-### 2. Configurer l'environnement
+Vérifier dans le nouveau conteneur que les collections et documents attendus sont présents. Pointer ensuite `MONGO_URI` sur le port hôte `27018`, avec `replicaSet=fleettrack&directConnection=true`. Le conteneur et le volume d’origine restent disponibles pour revenir à l’ancienne URI. L’archive contient les données de la flotte et doit rester hors du dépôt.
 
-Copier `.env.example` vers `.env`, puis renseigner les variables :
+### API et interface
 
-```bash
-cp .env.example .env
-```
+Créer `frontend/.env` avec `VITE_API_URL=http://localhost:3000/api/v2`. Initialiser le compte Admin pour une première installation, puis lancer l’API et Vite dans deux terminaux.
 
-| Variable | Description |
-| --- | --- |
-| PORT | Port de l'API, par exemple `3000` |
-| MONGO_URI | URI MongoDB, par exemple `mongodb://127.0.0.1:27017/gestion_flotte` |
-| JWT_SECRET | Secret du token d'accès, au moins 64 caractères |
-| JWT_EXPIRES_IN | Durée du token d'accès, par exemple `15m` |
-| JWT_REFRESH_SECRET | Secret distinct pour le token de rafraîchissement, au moins 64 caractères |
-| JWT_REFRESH_EXPIRES_IN | Durée du token de rafraîchissement, par exemple `7d` |
-| ADMIN_NOM | Nom du premier administrateur |
-| ADMIN_EMAIL | Email du premier administrateur |
-| ADMIN_PASSWORD | Mot de passe du premier administrateur |
-
-Générer chaque secret JWT séparément :
-
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
-
-Le fichier `.env` contient des informations privées et ne doit pas être publié sur GitHub.
-
-### 3. Démarrer MongoDB
-
-Pour créer le conteneur la première fois :
-
-```bash
-docker run --name gestion-flotte-mongo -p 127.0.0.1:27017:27017 -v gestion-flotte-data:/data/db -d mongo:8.0
-```
-
-Si le conteneur existe déjà :
-
-```bash
-docker start gestion-flotte-mongo
-```
-
-### 4. Initialiser l'administrateur et lancer l'API
-
-```bash
-node src/scripts/creer-admin.js
+```powershell
+npm run init:admin
 npm run dev
 ```
 
-L'API est accessible à l'adresse `http://localhost:3000`.
-
-La configuration MongoDB doit également correspondre aux besoins du mécanisme de gestion des assignations concurrentes. L'utilisation de transactions MongoDB nécessite un replica set.
-
-## Docker Compose
-
-Docker Compose regroupe l'API et MongoDB, avec un volume pour conserver les données :
-
-```bash
-docker compose up --build
+```powershell
+npm --prefix frontend run dev
 ```
 
-Dans cet environnement, l'API utilise le nom du service MongoDB défini dans Compose pour se connecter à la base. Les secrets sont fournis par variables d'environnement.
+Ouvrir `http://localhost:5173`. L’API autorise cette origine en développement. En production, servir le build Vite avec un renvoi vers `index.html` pour les chemins de l’interface comme `/admin/trajets/:id`. Si l’interface et l’API utilisent des origines distinctes, autoriser l’origine du frontend dans la configuration CORS de `src/app.js`.
 
-## Utilisation avec Postman
+## Navigation
 
-1. Importer la collection de requêtes du projet.
-2. Se connecter avec `POST /api/auth/login`.
-3. Récupérer l'`accessToken` de la réponse.
-4. Dans les requêtes protégées, choisir **Authorization → Bearer Token** et renseigner ce token.
-5. Utiliser `POST /api/auth/refresh` pour obtenir de nouveaux tokens et `POST /api/auth/logout` pour révoquer le token de rafraîchissement.
-
-Pour les requêtes avec un corps JSON, choisir **Body → raw → JSON**.
-
-Exemple de recherche et de filtrage :
-
-```http
-GET /api/camions?recherche=12345&statut=disponible&archive=false
-Authorization: Bearer <accessToken>
-```
-
-Les tokens, mots de passe et autres secrets doivent être retirés des exports partagés.
-
-## Réponses HTTP
-
-| Code | Signification |
+| Espace | URL |
 | --- | --- |
-| 200 | Opération réussie |
-| 201 | Ressource créée |
-| 400 | Données ou paramètres invalides |
-| 401 | Authentification absente, invalide ou expirée |
-| 403 | Accès refusé selon le rôle ou l'état du compte |
-| 404 | Ressource introuvable |
-| 409 | Conflit d'assignation ou donnée unique déjà utilisée |
-| 500 | Erreur interne du serveur |
+| Connexion | `/login` |
+| Admin | `/admin`, `/admin/utilisateurs`, `/admin/camions` |
+| Remorques | `/admin/remorques`, `/admin/remorques/nouveau`, `/admin/remorques/:id` |
+| Trajets Admin | `/admin/trajets`, `/admin/trajets/nouveau`, `/admin/trajets/:id` |
+| Chauffeur | `/chauffeur`, `/chauffeur/trajets`, `/chauffeur/trajets/:id` |
 
-## Documentation et vérifications
+La session reste en mémoire. Après rechargement, la connexion reprend l’URL demandée si le rôle y a accès. Un rôle connecté qui tente d’ouvrir l’autre espace aboutit sur `/403`. Une URL inconnue affiche la page 404. Les lectures de listes et de détails utilisent `useEffect` avec nettoyage au changement de page ou d’identifiant.
 
-La documentation Swagger/OpenAPI décrit les entrées, réponses et permissions des endpoints. La collection Postman permet de reproduire les scénarios de création, consultation, modification et refus attendus.
+## Contrat API
 
-Les scénarios de tests portent sur les calculs de kilométrage et de consommation, les disponibilités, les conflits concurrents, les alertes de maintenance, les transitions de statut, les permissions et la génération de l'ordre de mission PDF.
+Les chemins de la table sont relatifs à `/api/v2`. Les routes protégées attendent `Authorization: Bearer <accessToken>`. `POST /auth/login` reçoit `email` et `motDePasse`, puis renvoie `accessToken`, `refreshToken` et `utilisateur` avec son identité et son rôle. L’interface utilise `POST /auth/logout` avec le refresh token et redemande une connexion après un `401`. L’API expose également `POST /auth/refresh`.
+
+| Méthode et chemin | Accès et contrat |
+| --- | --- |
+| `GET /remorques` et `GET /remorques/:id` | Admin. Identifiant MongoDB `_id`, immatriculation, type, kilométrage total, statut `disponible` ou `maintenance` et archivage. |
+| `POST /remorques` | Admin. `immatriculation`, `type`, `kilometrageTotal`. Renvoie la remorque avec `201`. |
+| `PATCH /remorques/:id` | Admin. `immatriculation` et/ou `type`. Renvoie la fiche mise à jour avec `200`. |
+| `PATCH /remorques/:id/archivage` | Admin. `{ "archive": true }` ou `false`. Renvoie la fiche avec `200`. |
+| `GET /trajets/disponibilites` | Admin. Paramètres `dateDepart` et `dateArriveePrevue` en ISO 8601, à encoder dans l’URL. Renvoie `chauffeurs`, `camions` et `remorques` disponibles sur cette période. |
+| `POST /trajets` | Admin. `lieuDepart`, `lieuArrivee`, `dateDepart`, `dateArriveePrevue`, `chauffeur`, `camion`, `remorque`. Les trois références sont des `_id` MongoDB. La création et l’affectation sont confirmées ensemble par `201`. |
+| `GET /trajets` et `GET /trajets/:id` | Admin ou Chauffeur. Le serveur limite les lectures du Chauffeur à la fiche liée au compte connecté. |
+| `PATCH /trajets/:id/statut` | Chauffeur affecté. Envoyer `{ "statut": "en_cours" }` pour démarrer, puis `{ "statut": "termine" }` pour terminer. Renvoie le détail mis à jour avec `200`. |
+
+Le chauffeur doit avoir une fiche professionnelle associée à un compte actif. Dans **Utilisateurs**, sélectionner le compte et utiliser **Créer la fiche chauffeur** pour renseigner le permis et le téléphone. Cette action utilise `POST /chauffeurs` avec `utilisateur` (identifiant du compte), `numeroPermis` et `telephone`. Les dates du formulaire sont saisies à l’heure locale et envoyées en UTC.
+
+L’arrivée prévue doit suivre le départ. Deux trajets peuvent se suivre à la même heure de fin et de départ. Un trajet terminé conserve sa période dans l’historique des affectations. La liste de disponibilités sert au formulaire, et la création revérifie les règles dans la transaction. Les modifications confirmées par le serveur sont affichées à partir de sa réponse ou d’une nouvelle lecture.
+
+Les erreurs de l’API sont des objets JSON `{ "message": "…" }`. L’API ne fournit pas d’en-tête `x-request-id`.
+
+| Code | Effet dans le parcours |
+| --- | --- |
+| `400` | Données, identifiant ou période invalides. |
+| `401` | Session absente, expirée ou invalide. L’interface revient à la connexion. |
+| `403` | Rôle non autorisé, compte suspendu ou trajet appartenant à un autre chauffeur. |
+| `404` | Ressource introuvable. |
+| `409` | Ressource indisponible ou transition refusée. Le formulaire garde ses valeurs et recharge les choix après un conflit d’affectation. La fiche garde son statut affiché après une transition refusée. |
+| `503` | Création indisponible sur MongoDB standalone. |
+
+Une panne réseau affiche une erreur lisible. Une liste peut être actualisée et le formulaire peut être resoumis dès que le serveur est joignable.
+
+## Vérifications
+
+```powershell
+npm --prefix frontend run lint
+npm --prefix frontend run build
+$env:TEST_MONGO_URI = 'mongodb://127.0.0.1:27173/?replicaSet=fleettrackTest&directConnection=true'
+$env:TEST_REDIS_URL = 'redis://127.0.0.1:16380'
+# Facultatif, pour vérifier le 503 sur une instance standalone dédiée.
+$env:TEST_MONGO_STANDALONE_URI = 'mongodb://127.0.0.1:27174/'
+npm test
+```
+
+`npm test` démarre l’application Express sur un port éphémère et utilise les services de recette désignés par les variables `TEST_*`. Il crée puis supprime une base au nom aléatoire. Utiliser une instance Redis dédiée à la recette, car l’application y écrit les compteurs de limitation de requêtes.
+
+### Recette exécutée
+
+L’API a été vérifiée avec MongoDB 8.0.16 (replica set, puis standalone pour le cas `503`) et Redis 7.4.0 sur des instances isolées. Le parcours React a été vérifié dans Edge avec cette API réelle.
+
+| Rôle et écran | Action | Résultat observé |
+| --- | --- | --- |
+| Admin, `/admin/trajets/:id` | Ouvrir l’URL, recharger, se reconnecter. Revenir à la liste, puis utiliser retour et avance. | URL et layout cohérents, détail relu par l’API avec `200`. |
+| Admin, `/admin/camions` et `/admin/utilisateurs` | Utiliser les liens du menu. | Listes chargées dans le layout Admin. |
+| Admin, `/admin/utilisateurs` | Sélectionner un compte actif sans fiche et enregistrer son permis et son téléphone. | Fiche créée avec `201`. Le chauffeur devient sélectionnable sur une période libre. |
+| Admin, `/admin/remorques/nouveau` et `/admin/remorques/:id` | Créer, modifier, puis confirmer l’archivage d’une remorque. | Création `201`, modification et archivage `200`, état mis à jour. |
+| Admin, `/admin/trajets/nouveau` | Naviguer au clavier dans des fenêtres de 320 et 375 px. Créer un conflit entre la lecture des disponibilités et l’envoi du formulaire. | Champ accessible au clavier, aucun débordement horizontal, `409` expliqué et sept valeurs conservées. Une autre sélection aboutit à un `201` et ouvre la fiche. |
+| Admin, appels directs `POST /trajets` | Envoyer deux requêtes simultanées avec le même chauffeur, le même camion ou la même remorque, un cas à la fois. | Un `201`, un `409` et un seul document ajouté par paire. Sans ressource commune, deux `201`. |
+| Chauffeur, `/chauffeur/trajets` et `/chauffeur/trajets/:id` | Consulter la liste, appeler un trajet étranger et une route Admin directement. | Liste restreinte (`200`). Le détail étranger, sa mutation et les appels Admin sont refusés (`403`). |
+| Chauffeur, `/chauffeur/trajets/:id` | Avancer le statut, soumettre une transition devenue invalide et laisser expirer le JWT. | Transitions valides confirmées par `200`. En cas de `409`, le statut visible est conservé jusqu’à l’actualisation. Le `401` ramène à la connexion. |
+| Admin, détail absent et URL inconnue | Ouvrir un identifiant inexistant, puis un chemin non défini. | `404` API « Trajet introuvable » et page 404 React. |
+
