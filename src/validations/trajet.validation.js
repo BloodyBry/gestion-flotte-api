@@ -31,4 +31,20 @@ const statutTrajetSchema = Joi.object({
     })
 });
 
-module.exports = { periodeSchema, creationTrajetSchema, statutTrajetSchema };
+const nombreReleve = Joi.number().strict().min(0).required().messages({
+    "number.base": "Saisis un nombre fini.",
+    "number.infinity": "Saisis un nombre fini.",
+    "number.min": "La valeur doit être positive ou nulle.",
+    "any.required": "Ce champ est obligatoire."
+});
+
+const releveTrajetSchema = Joi.object({
+    kilometrageDepart: nombreReleve,
+    kilometrageArrivee: nombreReleve.greater(Joi.ref("kilometrageDepart")).messages({
+        "number.greater": "Le kilométrage d’arrivée doit être supérieur au départ."
+    }),
+    gasoilLitres: nombreReleve,
+    remarque: Joi.string().trim().allow("").default("")
+});
+
+module.exports = { periodeSchema, creationTrajetSchema, statutTrajetSchema, releveTrajetSchema };

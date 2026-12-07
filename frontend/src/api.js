@@ -392,3 +392,37 @@ export function modifierStatutTrajet(accessToken, id, statut) {
         body: JSON.stringify({ statut })
     });
 }
+
+const champsReleveApi = {
+    startKm: "kilometrageDepart",
+    endKm: "kilometrageArrivee",
+    fuelLitres: "gasoilLitres",
+    note: "remarque"
+};
+
+export function lireValeursReleve(releve) {
+    return Object.fromEntries(
+        Object.entries(champsReleveApi).map(([champ, champApi]) => [
+            champ, String(releve?.[champApi] ?? "")
+        ])
+    );
+}
+
+export async function enregistrerReleveTrajet(accessToken, id, valeurs) {
+    const donnees = Object.fromEntries(
+        Object.entries(champsReleveApi).map(([champ, champApi]) => [champApi, valeurs[champ]])
+    );
+    try {
+        return await requeteTrajet(accessToken, `/${encodeURIComponent(id)}/releve`, {
+            method: "PUT",
+            body: JSON.stringify(donnees)
+        });
+    } catch (erreur) {
+        erreur.champs = Object.fromEntries(
+            Object.entries(champsReleveApi)
+                .filter(([, champApi]) => typeof erreur.champs?.[champApi] === "string")
+                .map(([champ, champApi]) => [champ, erreur.champs[champApi]])
+        );
+        throw erreur;
+    }
+}

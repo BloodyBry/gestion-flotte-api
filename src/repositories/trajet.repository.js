@@ -103,6 +103,34 @@ function modifierStatut(id, chauffeur, ancienStatut, statut) {
     );
 }
 
+function remplacerReleve(id, chauffeur, releve, session) {
+    return Trajet.findOneAndUpdate(
+        { _id: id, chauffeur, statut: "en_cours" },
+        { $set: { releve } },
+        { session, returnDocument: "before", runValidators: true }
+    );
+}
+
+function ajouterKilometrage(Modele, id, difference, session) {
+    return Modele.updateOne(
+        {
+            _id: id,
+            kilometrageTotal: {
+                $gte: Math.max(0, -difference),
+                $lte: Number.MAX_SAFE_INTEGER - Math.max(0, difference)
+            }
+        },
+        { $inc: { kilometrageTotal: difference } },
+        { session }
+    );
+}
+
+async function ajusterKilometrageVehicules(trajet, difference, session) {
+    const camion = await ajouterKilometrage(Camion, trajet.camion, difference, session);
+    const remorque = await ajouterKilometrage(Remorque, trajet.remorque, difference, session);
+    return camion.matchedCount === 1 && remorque.matchedCount === 1;
+}
+
 module.exports = {
     listerTrajets,
     obtenirTrajet,
@@ -112,5 +140,7 @@ module.exports = {
     avecTransaction,
     verrouillerRessources,
     creerTrajet,
-    modifierStatut
+    modifierStatut,
+    remplacerReleve,
+    ajusterKilometrageVehicules
 };

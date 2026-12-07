@@ -242,7 +242,70 @@ test("Trajets sur l’API Express, avec MongoDB et Redis réels", { timeout: 450
         assert.ok(apres.corps.chauffeurs.some((chauffeur) => chauffeur._id === fiche.corps._id));
     });
 
-    await t.test("L’assignation échoue proprement sur MongoDB standalone", {
+    await t.test("Le relevé est validé et ajuste le kilométrage une seule fois", async () => {
+        const creation = await creer(donneesTrajet(premier, 60));
+        assert.equal(creation.status, 201, creation.corps.message);
+        const detail = "/trajets/" + creation.corps._id;
+        const valeurs = {
+            kilometrageDepart: 1000, kilometrageArrivee: 1100,
+            gasoilLitres: 12.5, remarque: "  Livraison effectuée  "
+        };
+        const enregistrer = (corps, token = tokenChauffeur) => appeler(detail + "/releve", {
+            token, methode: "PUT", donnees: corps
+        });
+        const changerStatut = (statut) => appeler(detail + "/statut", {
+            token: tokenChauffeur, methode: "PATCH", donnees: { statut }
+        });
+        const verifierTotaux = async (distance) => {
+            const camion = await Camion.findById(premier.camion);
+            const remorque = await Remorque.findById(premier.remorque);
+            assert.equal(camion.kilometrageTotal, distance);
+            assert.equal(remorque.kilometrageTotal, distance);
+        };
+
+        assert.equal((await enregistrer(valeurs, "")).status, 401);
+        assert.equal((await enregistrer(valeurs, tokenAutre)).status, 403);
+        assert.equal((await enregistrer(valeurs, tokenAdmin)).status, 403);
+        assert.equal((await enregistrer(valeurs)).status, 409);
+        assert.equal((await changerStatut("en_cours")).status, 200);
+
+        for (const [champ, valeur] of [
+            ["kilometrageDepart", ""],
+            ["kilometrageArrivee", 1000],
+            ["kilometrageArrivee", 999],
+            ["gasoilLitres", -1],
+            ["gasoilLitres", null]
+        ]) {
+            const refus = await enregistrer({ ...valeurs, [champ]: valeur });
+            assert.equal(refus.status, 400);
+            assert.ok(refus.corps.erreurs[champ]);
+        }
+        await verifierTotaux(0);
+
+        const confirmations = await Promise.all([enregistrer(valeurs), enregistrer(valeurs)]);
+        for (const confirmation of confirmations) {
+            assert.equal(confirmation.status, 200, confirmation.corps.message);
+            assert.equal(confirmation.corps.statut, "en_cours");
+            assert.deepEqual(confirmation.corps.releve, {
+                ...valeurs, remarque: "Livraison effectuée", distanceKm: 100, consommationL100Km: 12.5
+            });
+        }
+        await verifierTotaux(100);
+
+        const corrige = await enregistrer({ ...valeurs, kilometrageArrivee: 1050, gasoilLitres: 0 });
+        assert.equal(corrige.status, 200, corrige.corps.message);
+        assert.equal(corrige.corps.releve.consommationL100Km, 0);
+        await verifierTotaux(50);
+        assert.equal((await changerStatut("termine")).status, 200);
+        assert.equal((await enregistrer(valeurs)).status, 409);
+        const relu = await appeler(detail, { token: tokenChauffeur });
+        assert.equal(relu.corps.statut, "termine");
+        assert.deepEqual(relu.corps.releve, corrige.corps.releve);
+        assert.equal((await appeler(detail, { token: tokenAutre })).status, 403);
+        await verifierTotaux(50);
+    });
+
+    await t.test("L’assignation et le relevé échouent proprement sur MongoDB standalone", {
         skip: !TEST_MONGO_STANDALONE_URI
     }, async () => {
         await mongoose.connection.dropDatabase();
@@ -256,5 +319,18 @@ test("Trajets sur l’API Express, avec MongoDB et Redis réels", { timeout: 450
         assert.equal(reponse.status, 503);
         assert.match(reponse.corps.message, /replica set/);
         assert.equal(await Trajet.countDocuments(), 0);
+
+        const conducteur = donneesStandalone.groupes[0];
+        const trajet = await Trajet.create({ ...donneesTrajet(conducteur.ressources), statut: "en_cours" });
+        const tokenConducteur = await connecter(conducteur.compte);
+        const releve = await appeler(`/trajets/${trajet.id}/releve`, {
+            token: tokenConducteur, methode: "PUT", donnees: {
+                kilometrageDepart: 1000, kilometrageArrivee: 1100, gasoilLitres: 20
+            }
+        });
+        assert.equal(releve.status, 503);
+        assert.match(releve.corps.message, /replica set/);
+        assert.equal((await Trajet.findById(trajet.id)).releve, undefined);
+        assert.equal((await Camion.findById(conducteur.ressources.camion)).kilometrageTotal, 0);
     });
 });

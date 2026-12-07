@@ -1,10 +1,21 @@
 const trajetRepository = require("../repositories/trajet.repository");
+const { calculerDistanceKm, calculerConsommationL100Km } = require("./releve-trajet.calculs");
 
 const statutsSuivants = { a_faire: "en_cours", en_cours: "termine" };
 
 function erreurHttp(status, message) {
     const erreur = new Error(message);
     erreur.status = status;
+    return erreur;
+}
+
+function normaliserErreurTransaction(erreur, message) {
+    const cause = erreur.originalError ?? erreur;
+    if (cause.code === 20 && cause.message.includes("Transaction numbers")) {
+        const indisponible = erreurHttp(503, message);
+        indisponible.expose = true;
+        return indisponible;
+    }
     return erreur;
 }
 
@@ -147,21 +158,19 @@ async function creerTrajet(donnees) {
             return trajetRepository.creerTrajet(donnees, session);
         });
     } catch (erreur) {
-        if (erreur.code === 20 && erreur.message.includes("Transaction numbers")) {
-            const indisponible = erreurHttp(503, "La création d’un trajet nécessite un replica set MongoDB actif.");
-            indisponible.expose = true;
-            throw indisponible;
-        }
-        throw erreur;
+        throw normaliserErreurTransaction(erreur, "La création d’un trajet nécessite un replica set MongoDB actif.");
     }
 }
 
-async function modifierStatut(id, utilisateur, statut) {
+function obtenirTrajetDuChauffeur(id, utilisateur) {
     if (utilisateur.role !== "chauffeur") {
         throw erreurHttp(403, "Cette action est réservée au chauffeur affecté.");
     }
+    return obtenirTrajet(id, utilisateur);
+}
 
-    const trajet = await obtenirTrajet(id, utilisateur);
+async function modifierStatut(id, utilisateur, statut) {
+    const trajet = await obtenirTrajetDuChauffeur(id, utilisateur);
     if (statutsSuivants[trajet.statut] !== statut) {
         throw erreurHttp(409, "Cette transition de statut n’est pas autorisée.");
     }
@@ -176,10 +185,50 @@ async function modifierStatut(id, utilisateur, statut) {
     return trajetModifie;
 }
 
+async function enregistrerReleve(id, utilisateur, donnees) {
+    const trajet = await obtenirTrajetDuChauffeur(id, utilisateur);
+    if (trajet.statut !== "en_cours") {
+        throw erreurHttp(409, "Le relevé peut être enregistré pendant un trajet en cours.");
+    }
+
+    const distanceKm = calculerDistanceKm(donnees.kilometrageDepart, donnees.kilometrageArrivee);
+    const consommationL100Km = calculerConsommationL100Km(donnees.gasoilLitres, distanceKm);
+    if (!Number.isFinite(consommationL100Km)) {
+        const message = "La consommation calculée est trop élevée pour ces valeurs.";
+        const erreur = erreurHttp(400, message);
+        erreur.champs = { gasoilLitres: message };
+        throw erreur;
+    }
+    const releve = { ...donnees, distanceKm, consommationL100Km };
+
+    try {
+        await trajetRepository.avecTransaction(async (session) => {
+            const ancienTrajet = await trajetRepository.remplacerReleve(id, trajet.chauffeur._id, releve, session);
+            if (!ancienTrajet) {
+                throw erreurHttp(409, "Le trajet a changé. Actualisez la fiche avant de réessayer.");
+            }
+
+            // Seule la différence avec le relevé précédent compte dans les totaux.
+            const difference = distanceKm - (ancienTrajet.releve?.distanceKm ?? 0);
+            if (difference !== 0) {
+                const totauxMisAJour = await trajetRepository.ajusterKilometrageVehicules(ancienTrajet, difference, session);
+                if (!totauxMisAJour) {
+                    throw erreurHttp(409, "Le kilométrage des véhicules n’a pas pu être actualisé.");
+                }
+            }
+        });
+    } catch (erreur) {
+        throw normaliserErreurTransaction(erreur, "L’enregistrement du relevé nécessite un replica set MongoDB actif.");
+    }
+
+    return obtenirTrajetDuChauffeur(id, utilisateur);
+}
+
 module.exports = {
     listerTrajets,
     obtenirTrajet,
     listerDisponibilites,
     creerTrajet,
-    modifierStatut
+    modifierStatut,
+    enregistrerReleve
 };

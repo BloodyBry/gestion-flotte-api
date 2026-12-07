@@ -4,7 +4,8 @@ const validerRequete = require("../middlewares/validation.middleware");
 const {
     periodeSchema,
     creationTrajetSchema,
-    statutTrajetSchema
+    statutTrajetSchema,
+    releveTrajetSchema
 } = require("../validations/trajet.validation");
 
 const {
@@ -26,5 +27,10 @@ router.get(
 router.get("/:id", trajetController.obtenirTrajet);
 router.post("/", exigerAdmin, validerRequete(creationTrajetSchema), trajetController.creerTrajet);
 router.patch("/:id/statut", validerRequete(statutTrajetSchema), trajetController.modifierStatut);
+router.put(
+    "/:id/releve",
+    validerRequete(releveTrajetSchema, "body", { erreursParChamp: true }),
+    trajetController.enregistrerReleve
+);
 
 module.exports = router;

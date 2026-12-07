@@ -42,10 +42,18 @@ async function modifierStatut(req, res) {
     res.status(200).json(trajet);
 }
 
+async function enregistrerReleve(req, res) {
+    const trajet = await trajetService.enregistrerReleve(
+        req.params.id, req.utilisateur, req.body
+    );
+    res.status(200).json(trajet);
+}
+
 module.exports = {
     listerTrajets,
     obtenirTrajet,
     listerDisponibilites,
     creerTrajet,
-    modifierStatut
+    modifierStatut,
+    enregistrerReleve
 };

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
-import { modifierStatutTrajet } from "../api";
+import { enregistrerReleveTrajet, modifierStatutTrajet } from "../api";
 import {
     clesTrajets, optionsDetailTrajet, optionsListeTrajets
 } from "../features/trajets/trajetQueries.js";
@@ -9,6 +9,7 @@ import {
     masquerTrajets, messageErreurTrajet, useAttenteRequete
 } from "../features/trajets/erreursTrajets.js";
 import { selectTableDensity } from "../features/ui/uiSlice.js";
+import MissionReportForm from "../features/trajets/MissionReportForm.jsx";
 
 const statuts = {
     a_faire: "À faire",
@@ -23,6 +24,20 @@ const actionsStatut = {
 
 function formaterDate(date) {
     return new Date(date).toLocaleString("fr-FR");
+}
+
+function ReleveConfirme({ releve }) {
+    return (
+        <div>
+            <h3>Relevé enregistré</h3>
+            <p>Départ : {releve.kilometrageDepart} km</p>
+            <p>Arrivée : {releve.kilometrageArrivee} km</p>
+            <p>Gasoil : {releve.gasoilLitres} L</p>
+            <p>Distance parcourue : {releve.distanceKm.toLocaleString("fr-FR")} km</p>
+            <p>Consommation moyenne : {releve.consommationL100Km.toLocaleString("fr-FR")} L/100 km</p>
+            {releve.remarque && <p>Remarque : {releve.remarque}</p>}
+        </div>
+    );
 }
 
 export function TrajetsPage({ session, onSessionExpire, basePath, peutCreer = false }) {
@@ -77,32 +92,54 @@ function FicheTrajet({ id, session, onSessionExpire, estSessionActive, basePath,
     const queryClient = useQueryClient();
     const scope = session?.scope;
     const fiche = useQuery(optionsDetailTrajet(session, id, onSessionExpire));
+
+    async function appliquerTrajetConfirme(trajetModifie) {
+        if (!estSessionActive(scope)) return;
+        const queryKey = clesTrajets.detail(scope, id);
+        await queryClient.cancelQueries({ queryKey, exact: true });
+        if (!estSessionActive(scope)) return;
+
+        queryClient.setQueryData(queryKey, trajetModifie);
+        void queryClient.invalidateQueries({ queryKey: clesTrajets.liste(scope) });
+    }
+
+    function traiterSessionExpiree(error) {
+        if (error.status === 401 && estSessionActive(scope)) onSessionExpire();
+    }
+
     const statut = useMutation({
         mutationKey: clesTrajets.mutation(scope, "statut"),
         mutationFn: (nouveauStatut) => modifierStatutTrajet(session.accessToken, id, nouveauStatut),
-        async onSuccess(trajetModifie) {
-            if (!estSessionActive(scope)) return;
-            const queryKey = clesTrajets.detail(scope, id);
-            await queryClient.cancelQueries({ queryKey, exact: true });
-            if (!estSessionActive(scope)) return;
-
-            queryClient.setQueryData(queryKey, trajetModifie);
-            void queryClient.invalidateQueries({ queryKey: clesTrajets.liste(scope) });
-        },
-        onError(error) {
-            if (error.status === 401) onSessionExpire();
-        }
+        onSuccess: appliquerTrajetConfirme,
+        onError: traiterSessionExpiree
+    });
+    const releve = useMutation({
+        mutationKey: clesTrajets.mutation(scope, "releve"),
+        mutationFn: (valeurs) => enregistrerReleveTrajet(session.accessToken, id, valeurs),
+        onSuccess: appliquerTrajetConfirme,
+        onError: traiterSessionExpiree
     });
     const attenteLecture = useAttenteRequete(fiche.error);
     const attenteStatut = useAttenteRequete(statut.error);
-    const masquerFiche = masquerTrajets(fiche.error) || [401, 403, 404].includes(statut.error?.status);
+    const attenteReleve = useAttenteRequete(releve.error);
+    const masquerFiche = masquerTrajets(fiche.error)
+        || [401, 403, 404].includes(statut.error?.status)
+        || [401, 403, 404].includes(releve.error?.status);
     const trajet = masquerFiche ? undefined : fiche.data;
     const action = peutChangerStatut && actionsStatut[trajet?.statut];
-    const occupe = fiche.isFetching || statut.isPending || attenteLecture || attenteStatut;
+    const occupe = fiche.isFetching || statut.isPending || releve.isPending
+        || attenteLecture || attenteStatut || attenteReleve;
+    const formulaireVisible = peutChangerStatut && trajet?.statut === "en_cours";
+    const erreurReleve = releve.error && !Object.keys(releve.error.champs ?? {}).length
+        ? messageErreurTrajet(releve.error, attenteReleve)
+        : "";
 
     async function actualiserFiche() {
         const resultat = await fiche.refetch();
-        if (resultat.isSuccess) statut.reset();
+        if (resultat.isSuccess) {
+            statut.reset();
+            releve.reset();
+        }
     }
 
     return (
@@ -118,6 +155,7 @@ function FicheTrajet({ id, session, onSessionExpire, estSessionActive, basePath,
             {fiche.isRefetching && <p role="status">Actualisation du trajet…</p>}
             {fiche.error && <p role="alert">{messageErreurTrajet(fiche.error, attenteLecture)}</p>}
             {statut.error && <p role="alert">{messageErreurTrajet(statut.error, attenteStatut)}</p>}
+            {!formulaireVisible && erreurReleve && <p role="alert">{erreurReleve}</p>}
 
             {trajet && (
                 <div>
@@ -134,7 +172,26 @@ function FicheTrajet({ id, session, onSessionExpire, estSessionActive, basePath,
                             {statut.isPending ? "Mise à jour…" : action.texte}
                         </button>
                     )}
+                    {peutChangerStatut && trajet.releve && <ReleveConfirme releve={trajet.releve} />}
+                    {peutChangerStatut && trajet.statut === "a_faire" && (
+                        <p>Démarre le trajet pour saisir le relevé.</p>
+                    )}
+                    {peutChangerStatut && trajet.statut === "termine" && !trajet.releve && (
+                        <p>Aucun relevé enregistré.</p>
+                    )}
                 </div>
+            )}
+            {peutChangerStatut && fiche.data && (
+                <MissionReportForm
+                    key={fiche.data._id}
+                    releve={fiche.data.releve}
+                    visible={formulaireVisible}
+                    estSessionActive={() => estSessionActive(scope)}
+                    enregistrer={releve.mutate}
+                    isPending={releve.isPending}
+                    indisponible={occupe}
+                    erreur={erreurReleve}
+                />
             )}
         </section>
     );

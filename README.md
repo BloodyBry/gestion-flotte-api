@@ -142,4 +142,3 @@ L’API a été vérifiée avec MongoDB 8.0.16 (replica set, puis standalone pou
 | Chauffeur, `/chauffeur/trajets` et `/chauffeur/trajets/:id` | Consulter la liste, appeler un trajet étranger et une route Admin directement. | Liste restreinte (`200`). Le détail étranger, sa mutation et les appels Admin sont refusés (`403`). |
 | Chauffeur, `/chauffeur/trajets/:id` | Avancer le statut, soumettre une transition devenue invalide et laisser expirer le JWT. | Transitions valides confirmées par `200`. En cas de `409`, le statut visible est conservé jusqu’à l’actualisation. Le `401` ramène à la connexion. |
 | Admin, détail absent et URL inconnue | Ouvrir un identifiant inexistant, puis un chemin non défini. | `404` API « Trajet introuvable » et page 404 React. |
-

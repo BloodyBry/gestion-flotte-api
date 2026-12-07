@@ -38,7 +38,7 @@ function gererErreur(error, req, res, next) {
         console.error(error);
     }
 
-    res.status(status).json({ message });
+    res.status(status).json({ message, ...(error.champs && { erreurs: error.champs }) });
 }
 
 module.exports = gererErreur;

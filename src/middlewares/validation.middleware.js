@@ -1,4 +1,4 @@
-function validerRequete(schema, source = "body") {
+function validerRequete(schema, source = "body", { erreursParChamp = false } = {}) {
     return function (req, res, next) {
         const { error, value } = schema.validate(req[source] ?? {}, {
             abortEarly: false,
@@ -33,6 +33,13 @@ function validerRequete(schema, source = "body") {
         if (error) {
             const erreur = new Error(error.message);
             erreur.status = 400;
+            if (erreursParChamp) {
+                erreur.champs = Object.fromEntries(
+                    error.details
+                        .filter((detail) => typeof detail.path[0] === "string")
+                        .map((detail) => [detail.path[0], detail.message])
+                );
+            }
 
             return next(erreur);
         }

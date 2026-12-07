@@ -1,5 +1,14 @@
 const mongoose = require("mongoose");
 
+const releveSchema = new mongoose.Schema({
+    kilometrageDepart: { type: Number, min: 0, required: true },
+    kilometrageArrivee: { type: Number, min: 0, required: true },
+    gasoilLitres: { type: Number, min: 0, required: true },
+    remarque: { type: String, default: "" },
+    distanceKm: { type: Number, min: 0, required: true },
+    consommationL100Km: { type: Number, min: 0, required: true }
+}, { _id: false });
+
 const trajetSchema = new mongoose.Schema(
     {
         lieuDepart: {
@@ -46,7 +55,8 @@ const trajetSchema = new mongoose.Schema(
             type: String,
             enum: ["a_faire", "en_cours", "termine"],
             default: "a_faire"
-        }
+        },
+        releve: releveSchema
     },
     {
         timestamps: true
